@@ -108,10 +108,12 @@ async def oauth_consent(request: Request):
 <body><div class='box'><h1>Personal Knowledge RAG</h1><p>This plugin is requesting read-only access to your personal knowledge base.</p><p>It can search indexed strategy, project, and client-work excerpts and return links to source files.</p><button id='approve'>Continue with Google</button><button class='secondary' id='deny'>Deny</button><p id='status'></p></div>
 <script type='module'>
 import {{ createClient }} from 'https://esm.sh/@supabase/supabase-js@2';
-const supabase=createClient('{project_url}','{publishable}');
+const supabase=createClient('{project_url}','{publishable}',{{auth:{{flowType:'implicit',persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}}});
 const authId={json.dumps(authorization_id)};
 const status=document.getElementById('status');
 const current=window.location.href;
+const hashSession=window.location.hash;
+if(hashSession){{history.replaceState(null,'',window.location.pathname+window.location.search);}}
 async function continueAuth(){{
  const {{data}}=await supabase.auth.getSession();
  if(!data.session){{ await supabase.auth.signInWithOAuth({{provider:'google',options:{{redirectTo:current}}}}); return; }}
