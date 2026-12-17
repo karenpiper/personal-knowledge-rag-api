@@ -80,7 +80,8 @@ MCP_TOOLS = [{
         "decision_stakes": {"type": "string"},
         "communication_objective": {"type": "string"},
         "desired_behavior": {"type": "string"},
-        "brief_context": {"type": "string", "description": "The full brief or a concise extracted brief. StratRAG should infer audience, category, business problem, decision stakes, communication objective, and desired behavior from it."}
+        "brief_context": {"type": "string", "description": "The full brief or a concise extracted brief. StratRAG should infer audience, category, business problem, decision stakes, communication objective, and desired behavior from it."},
+        "mode": {"type": "string", "enum": ["where_to_start", "differentiated_pov", "precedent_search", "brief_synthesis"], "description": "The strategic job: orient the project, develop an ownable POV, find precedents, or synthesize the brief."}
     }, "required": ["query"]}
 }]
 
@@ -107,8 +108,16 @@ async def mcp(request: Request, authorization: Optional[str] = Header(default=No
         context_fields = ["audience", "category", "business_problem", "decision_stakes", "communication_objective", "desired_behavior"]
         context = " ".join(f"{field.replace('_', ' ')}: {args[field]}" for field in context_fields if args.get(field))
         brief_context = args.get("brief_context", "")
-        retrieval_query = args.get("query", "") + (" Context: " + context if context else "") + (" Brief: " + brief_context if brief_context else "")
+        mode = args.get("mode", "brief_synthesis")
+        mode_guidance = {
+            "where_to_start": "Prioritize comparable discovery approaches, framing questions, research plans, strategic starting points, and examples of how to structure the first phase. Do not jump to a final answer.",
+            "differentiated_pov": "Prioritize evidence about category conventions, white space, tensions, distinctive strategic roles, and proof that could support an ownable POV. Exclude generic language matches.",
+            "precedent_search": "Prioritize direct precedents and label analogies separately. Do not treat similarity of wording as relevance.",
+            "brief_synthesis": "Extract the brief context, retrieve relevant evidence, and separate direct precedent, analogy, context, and exclusion."
+        }[mode]
+        retrieval_query = args.get("query", "") + " Mode: " + mode + " Guidance: " + mode_guidance + (" Context: " + context if context else "") + (" Brief: " + brief_context if brief_context else "")
         result = await search(SearchRequest(query=retrieval_query, limit=args.get("limit", 12)), RAG_API_KEY)
+        result["strategic_mode"] = mode
         result["relevance_protocol"] = {
             "transfer_rule": "A source should materially influence the POV only when it shares at least two of: audience, category, business problem, decision stakes, communication objective, desired behavior.",
             "do_not_transfer_check": "Am I transferring this because the underlying business problem is comparable, or because the language sounds similar? Would it remain relevant if shared words like trust, relationship, value, or confidence were removed?",
