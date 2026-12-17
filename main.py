@@ -70,8 +70,17 @@ from fastapi import Request
 
 MCP_TOOLS = [{
     "name": "search_knowledge",
-    "description": "Search the personal knowledge base using keyword and semantic retrieval. Returns excerpts and Google Drive source links.",
-    "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "default": 12}}, "required": ["query"]}
+    "description": "Search broadly, but preserve relevance through category, audience, business problem, decision stakes, communication objective, and desired behavior. Separate direct precedents from adjacent analogies and contextual material. Do not transfer frameworks across materially different contexts unless the shared underlying problem is demonstrated.",
+    "inputSchema": {"type": "object", "properties": {
+        "query": {"type": "string"},
+        "limit": {"type": "integer", "default": 12},
+        "audience": {"type": "string"},
+        "category": {"type": "string"},
+        "business_problem": {"type": "string"},
+        "decision_stakes": {"type": "string"},
+        "communication_objective": {"type": "string"},
+        "desired_behavior": {"type": "string"}
+    }, "required": ["query"]}
 }]
 
 @app.post("/mcp")
@@ -94,7 +103,16 @@ async def mcp(request: Request, authorization: Optional[str] = Header(default=No
         if params.get("name") != "search_knowledge":
             raise HTTPException(status_code=404, detail="Unknown tool")
         args = params.get("arguments", {})
-        result = await search(SearchRequest(query=args.get("query", ""), limit=args.get("limit", 12)), RAG_API_KEY)
+        context_fields = ["audience", "category", "business_problem", "decision_stakes", "communication_objective", "desired_behavior"]
+        context = " ".join(f"{field.replace("_", " ")}: {args[field]}" for field in context_fields if args.get(field))
+        retrieval_query = args.get("query", "") + (" Context: " + context if context else "")
+        result = await search(SearchRequest(query=retrieval_query, limit=args.get("limit", 12)), RAG_API_KEY)
+        result["relevance_protocol"] = {
+            "transfer_rule": "A source should materially influence the POV only when it shares at least two of: audience, category, business problem, decision stakes, communication objective, desired behavior.",
+            "do_not_transfer_check": "Am I transferring this because the underlying business problem is comparable, or because the language sounds similar? Would it remain relevant if shared words like trust, relationship, value, or confidence were removed?",
+            "output_buckets": ["direct precedent", "adjacent analogy", "contextual material", "excluded"],
+            "instruction": "Broad retrieval. Disciplined transfer. Explicit exclusions."
+        }
         return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result}}
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}}
 
