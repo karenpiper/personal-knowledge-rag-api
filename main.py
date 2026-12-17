@@ -1,4 +1,5 @@
 import os
+import json
 from typing import Optional
 
 import httpx
@@ -52,3 +53,35 @@ async def search(request: SearchRequest, x_rag_api_key: Optional[str] = Header(d
     keyword = await sb_post("search_chunks", {"search_query": request.query, "match_count": limit})
     vector = await sb_post("match_chunks", {"query_embedding": await embed(request.query), "match_threshold": 0.35, "match_count": limit})
     return {"query": request.query, "keyword_results": keyword, "semantic_results": vector}
+
+
+# Minimal remote MCP adapter for the private ChatGPT plugin.
+from fastapi import Request
+
+MCP_TOOLS = [{
+    "name": "search_knowledge",
+    "description": "Search the personal knowledge base using keyword and semantic retrieval. Returns excerpts and Google Drive source links.",
+    "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer", "default": 12}}, "required": ["query"]}
+}]
+
+@app.post("/mcp")
+async def mcp(request: Request, authorization: Optional[str] = Header(default=None)):
+    if authorization != f"Bearer {RAG_API_KEY}":
+        raise HTTPException(status_code=401, detail="Invalid MCP authorization")
+    body = await request.json()
+    method = body.get("method")
+    request_id = body.get("id")
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "personal-knowledge-rag", "version": "0.1.0"}}}
+    if method == "notifications/initialized":
+        return {}
+    if method == "tools/list":
+        return {"jsonrpc": "2.0", "id": request_id, "result": {"tools": MCP_TOOLS}}
+    if method == "tools/call":
+        params = body.get("params", {})
+        if params.get("name") != "search_knowledge":
+            raise HTTPException(status_code=404, detail="Unknown tool")
+        args = params.get("arguments", {})
+        result = await search(SearchRequest(query=args.get("query", ""), limit=args.get("limit", 12)), RAG_API_KEY)
+        return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result}}
+    return {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}}
