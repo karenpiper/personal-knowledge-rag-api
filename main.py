@@ -3,11 +3,13 @@ import json
 from typing import Optional
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
 SUPABASE_KEY = os.environ["SUPABASE_SECRET_KEY"]
+SUPABASE_PUBLISHABLE_KEY = os.environ.get("SUPABASE_PUBLISHABLE_KEY", "")
 OPENAI_KEY = os.environ["OPENAI_API_KEY"]
 RAG_API_KEY = os.environ["RAG_API_KEY"]
 
@@ -30,6 +32,14 @@ async def sb_post(path: str, payload: dict):
     if response.status_code >= 400:
         raise HTTPException(status_code=502, detail=response.text)
     return response.json()
+
+async def verify_oauth_token(token: str):
+    async with httpx.AsyncClient(timeout=30) as client:
+        response = await client.get(
+            f"{SUPABASE_URL}/auth/v1/user",
+            headers={"apikey": SUPABASE_PUBLISHABLE_KEY or SUPABASE_KEY, "Authorization": f"Bearer {token}"},
+        )
+    return response.status_code == 200
 
 async def embed(query: str):
     async with httpx.AsyncClient(timeout=60) as client:
@@ -85,3 +95,32 @@ async def mcp(request: Request, authorization: Optional[str] = Header(default=No
         result = await search(SearchRequest(query=args.get("query", ""), limit=args.get("limit", 12)), RAG_API_KEY)
         return {"jsonrpc": "2.0", "id": request_id, "result": {"content": [{"type": "text", "text": json.dumps(result)}], "structuredContent": result}}
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": "Method not found"}}
+
+
+@app.get("/oauth/consent")
+async def oauth_consent(request: Request):
+    authorization_id = request.query_params.get("authorization_id", "")
+    project_url = SUPABASE_URL
+    publishable = SUPABASE_PUBLISHABLE_KEY
+    html = f"""<!doctype html>
+<html><head><meta charset='utf-8'><title>Personal Knowledge RAG</title>
+<style>body{{font-family:system-ui;max-width:560px;margin:80px auto;padding:24px}}button{{padding:12px 18px;margin:8px 8px 0 0;border-radius:8px;border:0;background:#111;color:white;cursor:pointer}}button.secondary{{background:#ddd;color:#111}}.box{{border:1px solid #ddd;border-radius:12px;padding:24px}}</style></head>
+<body><div class='box'><h1>Personal Knowledge RAG</h1><p>This plugin is requesting read-only access to your personal knowledge base.</p><p>It can search indexed strategy, project, and client-work excerpts and return links to source files.</p><button id='approve'>Continue with Google</button><button class='secondary' id='deny'>Deny</button><p id='status'></p></div>
+<script type='module'>
+import {{ createClient }} from 'https://esm.sh/@supabase/supabase-js@2';
+const supabase=createClient('{project_url}','{publishable}');
+const authId={json.dumps(authorization_id)};
+const status=document.getElementById('status');
+const current=window.location.href;
+async function continueAuth(){{
+ const {{data}}=await supabase.auth.getSession();
+ if(!data.session){{ await supabase.auth.signInWithOAuth({{provider:'google',options:{{redirectTo:current}}}}); return; }}
+ status.textContent='Approving access…';
+ const {{data:approved,error}}=await supabase.auth.oauth.approveAuthorization(authId);
+ if(error){{status.textContent=error.message;return;}}
+ window.location.href=approved.redirect_url;
+}}
+document.getElementById('approve').onclick=continueAuth;
+document.getElementById('deny').onclick=async()=>{{const {{data,error}}=await supabase.auth.oauth.denyAuthorization(authId);if(error)status.textContent=error.message;else window.location.href=data.redirect_url;}};
+</script></body></html>"""
+    return HTMLResponse(html)
