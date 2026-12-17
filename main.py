@@ -4,7 +4,7 @@ from typing import Optional
 
 import httpx
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel
 
 SUPABASE_URL = os.environ["SUPABASE_URL"].rstrip("/")
@@ -84,7 +84,9 @@ async def mcp(request: Request, authorization: Optional[str] = Header(default=No
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": request_id, "result": {"protocolVersion": "2025-03-26", "capabilities": {"tools": {}}, "serverInfo": {"name": "personal-knowledge-rag", "version": "0.1.0"}}}
     if method == "notifications/initialized":
-        return {}
+        return Response(status_code=202)
+    if method == "ping":
+        return {"jsonrpc": "2.0", "id": request_id, "result": {}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": request_id, "result": {"tools": MCP_TOOLS}}
     if method == "tools/call":
