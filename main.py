@@ -104,7 +104,7 @@ async def mcp(request: Request, authorization: Optional[str] = Header(default=No
             raise HTTPException(status_code=404, detail="Unknown tool")
         args = params.get("arguments", {})
         context_fields = ["audience", "category", "business_problem", "decision_stakes", "communication_objective", "desired_behavior"]
-        context = " ".join(f"{field.replace("_", " ")}: {args[field]}" for field in context_fields if args.get(field))
+        context = " ".join(f"{field.replace('_', ' ')}: {args[field]}" for field in context_fields if args.get(field))
         retrieval_query = args.get("query", "") + (" Context: " + context if context else "")
         result = await search(SearchRequest(query=retrieval_query, limit=args.get("limit", 12)), RAG_API_KEY)
         result["relevance_protocol"] = {
